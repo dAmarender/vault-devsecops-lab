@@ -6,6 +6,7 @@ pipeline {
     }
 
     stages {
+
         stage('Authenticate to Vault') {
             steps {
                 withCredentials([
@@ -22,39 +23,102 @@ pipeline {
                             returnStdout: true
                         ).trim()
 
-                        echo "Response: ${response}"
-
                         def token = sh(
                             script: "echo '${response}' | jq -r '.auth.client_token'",
                             returnStdout: true
                         ).trim()
 
                         if (token == "null" || token == "") {
-                            error "Vault authentication failed: token is null"
+                            error "AppRole authentication failed"
                         }
 
                         writeFile file: 'vault_token.txt', text: token
-                        echo "Vault token obtained"
                     }
                 }
             }
         }
 
-        stage('Fetch Secret') {
+        stage('Terraform Apply') {
             steps {
                 script {
-                    sh '''
-                    VAULT_TOKEN=$(cat vault_token.txt)
+                    def token = readFile('vault_token.txt').trim()
 
-                    echo "Fetching secret from KV..."
-
-                    curl -s \
-                      --header "X-Vault-Token: $VAULT_TOKEN" \
-                      $VAULT_ADDR/v1/kv/data/jenkins | jq
-
-                    '''
+                    sh """
+                    cd terraform
+                    terraform init
+                    terraform apply -auto-approve \
+                      -var='vault_token=${token}'
+                    """
                 }
             }
         }
     }
 }
+
+
+
+
+
+
+
+
+// pipeline {
+//     agent any
+
+//     environment {
+//         VAULT_ADDR = "http://vault:8200"
+//     }
+
+//     stages {
+//         stage('Authenticate to Vault') {
+//             steps {
+//                 withCredentials([
+//                     string(credentialsId: 'vault-role-id', variable: 'ROLE_ID'),
+//                     string(credentialsId: 'vault-secret-id', variable: 'SECRET_ID')
+//                 ]) {
+//                     script {
+//                         def response = sh(
+//                             script: """
+//                             curl -s --request POST \
+//                             --data '{\"role_id\":\"${ROLE_ID}\",\"secret_id\":\"${SECRET_ID}\"}' \
+//                             http://vault:8200/v1/auth/approle/login
+//                             """,
+//                             returnStdout: true
+//                         ).trim()
+
+//                         echo "Response: ${response}"
+
+//                         def token = sh(
+//                             script: "echo '${response}' | jq -r '.auth.client_token'",
+//                             returnStdout: true
+//                         ).trim()
+
+//                         if (token == "null" || token == "") {
+//                             error "Vault authentication failed: token is null"
+//                         }
+
+//                         writeFile file: 'vault_token.txt', text: token
+//                         echo "Vault token obtained"
+//                     }
+//                 }
+//             }
+//         }
+
+//         stage('Fetch Secret') {
+//             steps {
+//                 script {
+//                     sh '''
+//                     VAULT_TOKEN=$(cat vault_token.txt)
+
+//                     echo "Fetching secret from KV..."
+
+//                     curl -s \
+//                       --header "X-Vault-Token: $VAULT_TOKEN" \
+//                       $VAULT_ADDR/v1/kv/data/jenkins | jq
+
+//                     '''
+//                 }
+//             }
+//         }
+//     }
+// }
