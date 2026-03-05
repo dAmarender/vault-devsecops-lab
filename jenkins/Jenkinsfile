@@ -13,17 +13,28 @@ pipeline {
                     string(credentialsId: 'vault-secret-id', variable: 'SECRET_ID')
                 ]) {
                     script {
-                        sh '''
-                        echo "Authenticating to Vault..."
+                        def response = sh(
+                            script: """
+                            curl -s --request POST \
+                            --data '{\"role_id\":\"${ROLE_ID}\",\"secret_id\":\"${SECRET_ID}\"}' \
+                            http://vault:8200/v1/auth/approle/login
+                            """,
+                            returnStdout: true
+                        ).trim()
 
-                        VAULT_TOKEN=$(curl -s --request POST \
-                          --data "{\"role_id\":\"$ROLE_ID\",\"secret_id\":\"$SECRET_ID\"}" \
-                          $VAULT_ADDR/v1/auth/approle/login | jq -r .auth.client_token)
+                        echo "Response: ${response}"
 
-                        echo "Vault token received."
+                        def token = sh(
+                            script: "echo '${response}' | jq -r '.auth.client_token'",
+                            returnStdout: true
+                        ).trim()
 
-                        echo $VAULT_TOKEN > vault_token.txt
-                        '''
+                        if (token == "null" || token == "") {
+                            error "Vault authentication failed: token is null"
+                        }
+
+                        writeFile file: 'vault_token.txt', text: token
+                        echo "Vault token obtained"
                     }
                 }
             }
