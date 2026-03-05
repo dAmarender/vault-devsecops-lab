@@ -1,0 +1,49 @@
+pipeline {
+    agent any
+
+    environment {
+        VAULT_ADDR = "http://vault:8200"
+    }
+
+    stages {
+        stage('Authenticate to Vault') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'vault-role-id', variable: 'ROLE_ID'),
+                    string(credentialsId: 'vault-secret-id', variable: 'SECRET_ID')
+                ]) {
+                    script {
+                        sh '''
+                        echo "Authenticating to Vault..."
+
+                        VAULT_TOKEN=$(curl -s --request POST \
+                          --data "{\"role_id\":\"$ROLE_ID\",\"secret_id\":\"$SECRET_ID\"}" \
+                          $VAULT_ADDR/v1/auth/approle/login | jq -r .auth.client_token)
+
+                        echo "Vault token received."
+
+                        echo $VAULT_TOKEN > vault_token.txt
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Fetch Secret') {
+            steps {
+                script {
+                    sh '''
+                    VAULT_TOKEN=$(cat vault_token.txt)
+
+                    echo "Fetching secret from KV..."
+
+                    curl -s \
+                      --header "X-Vault-Token: $VAULT_TOKEN" \
+                      $VAULT_ADDR/v1/kv/data/jenkins | jq
+
+                    '''
+                }
+            }
+        }
+    }
+}
